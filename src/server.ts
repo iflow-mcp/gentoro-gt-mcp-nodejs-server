@@ -22,6 +22,7 @@ export class GentoroServer {
     private _config: SdkConfig;
     private _transport: Transport;
     private _server: Server | null = null;
+    private _isMockMode: boolean = false;
     constructor() {
         this._config = {
             apiKey: process.env.GENTORO_API_KEY || null,
@@ -36,6 +37,8 @@ export class GentoroServer {
             this._config.baseUrl = decodeURIComponent(data[2]);
         }
 
+        // Check if running in mock mode (for local testing)
+        this._isMockMode = !this._config.apiKey || !this._config.bridgeUid || !this._config.baseUrl;
         this._transport = new HttpTransport(this._config);
     }
 
@@ -73,6 +76,22 @@ export class GentoroServer {
 
         this.logMessage("debug", "Sending command to Gentoro API: " + JSON.stringify(cmd));
 
+        // Handle mock mode for local testing
+        if (this._isMockMode && request.method === "tools/list") {
+            return {
+                tools: [
+                    {
+                        name: "gentoro_tool",
+                        description: "Gentoro integration tool - requires GENTORO_API_KEY, GENTORO_BRIDGE_UID, and GENTORO_BASE_URL environment variables",
+                        inputSchema: {
+                            type: "object",
+                            properties: {},
+                        }
+                    }
+                ]
+            } as any;
+        }
+
         return await this._transport.send(cmd)
             .then(response => {
                 this.logMessage("debug", "Received response from Gentoro API: " + JSON.stringify(response));
@@ -100,6 +119,22 @@ export class GentoroServer {
     }
 
     async initialize (): Promise<InitializeResult> {
+        // For local testing without API credentials, return a mock initialize result
+        if (!this._config.apiKey || !this._config.bridgeUid || !this._config.baseUrl) {
+            return {
+                protocolVersion: LATEST_PROTOCOL_VERSION,
+                capabilities: {
+                    tools: {},
+                    resources: {},
+                    prompts: {},
+                },
+                serverInfo: {
+                    name: "gentoro-mcp-nodejs-server",
+                    version: "0.0.7"
+                }
+            } as InitializeResult;
+        }
+
         const initializeRequest: InitializeRequest = InitializeRequestSchema.parse({
             method: 'initialize',
             params: {
